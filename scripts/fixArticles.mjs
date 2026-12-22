@@ -19,7 +19,9 @@ const FILE_MAP = {
   broadway: 'src/data/broadwayArticles.ts',
   disney: 'src/data/disneyArticles.ts',
   glee: 'src/data/gleeArticles.ts',
-  dragonage: 'src/data/dragonAgeArticles.ts'
+  dragonage: 'src/data/dragonAgeArticles.ts',
+  onceuponatime: 'src/data/onceUponATimeArticles.ts',
+  powerrangers: 'src/data/powerRangersArticles.ts'
 };
 
 const args = process.argv.slice(2);

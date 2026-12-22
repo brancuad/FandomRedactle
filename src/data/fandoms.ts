@@ -90,5 +90,21 @@ export const SUPPORTED_FANDOMS: FandomConfig[] = [
     apiDomain: 'dragonage.fandom.com',
     themeBadge: 'bg-red-700/10 text-red-400 border-red-600/30',
     tagline: 'In War, Victory. In Peace, Vigilance. In Death, Sacrifice. The complete Thedas lore.'
+  },
+  {
+    id: 'onceuponatime',
+    name: 'Once Upon a Time',
+    icon: '📖',
+    apiDomain: 'onceuponatime.fandom.com',
+    themeBadge: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
+    tagline: 'All magic comes with a price. Fairy tales, curses, and Storybrooke lore.'
+  },
+  {
+    id: 'powerrangers',
+    name: 'Power Rangers',
+    icon: '🦸',
+    apiDomain: 'powerrangers.fandom.com',
+    themeBadge: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30',
+    tagline: "It's Morphin Time! Rangers, Megazords, villains, and every era of RangerWiki."
   }
 ];
