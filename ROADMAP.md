@@ -7,21 +7,21 @@ A prioritized roadmap capturing immediate fixes, performance improvements, UX po
 ## Phase 1: Bugs & Quick Wins
 High-impact fixes that improve correctness and polish with minimal risk.
 
-- [ ] **Skip content under discarded headings** (`src/utils/fandomApi.ts`)
+- [x] **Skip content under discarded headings** (`src/utils/fandomApi.ts`)
   - `isDiscardHeading` currently skips the `<h2>`/`<h3>` element for *References*, *See also*, *External links*, etc., but continues parsing the paragraphs and lists underneath.
   - Track a `skippingSection` flag and reset it at the next non-discard heading so citation text doesn't leak into puzzles.
-- [ ] **Prevent fetch race conditions** (`src/App.tsx`, `src/utils/fandomApi.ts`)
+- [x] **Prevent fetch race conditions** (`src/App.tsx`, `src/utils/fandomApi.ts`)
   - Rapidly clicking **Random Article** or **Load Article** allows an older, slower request to overwrite a newer article.
   - Pass an `AbortController` signal to `fetchWikiArticle` (or guard with a request ID ref).
-- [ ] **Fix title disambiguation stripping** (`src/utils/fandomApi.ts`)
+- [x] **Fix title disambiguation stripping** (`src/utils/fandomApi.ts`)
   - Change `.replace(/\s*\(.*?\)\s*/g, '')` to only strip trailing disambiguations (`/\s*\([^)]*\)\s*$/`) so titles with mid-string parentheticals or subtitles stay intact.
-- [ ] **Handle win-condition & duplicate-guess edge cases** (`src/App.tsx`)
+- [x] **Handle win-condition & duplicate-guess edge cases** (`src/App.tsx`)
   - Ensure titles composed solely of stop words can still be won.
   - Distinguish between an explicitly guessed word and an auto-revealed verb form so players don't get a confusing `"was already guessed!"` warning.
-- [ ] **Remove leftover ATLA-specific branding** (`src/App.tsx`, `src/components/ArticleView.tsx`)
+- [x] **Remove leftover ATLA-specific branding** (`src/App.tsx`, `src/components/ArticleView.tsx`)
   - Update `PLACEHOLDER_ARTICLE` title from `"Avatar Redactle"` to `"Fandom Redactle"`.
   - Replace the `"Honor Restored!"` victory copy with fandom-agnostic text (or per-fandom victory messages from `FandomConfig`).
-- [ ] **Clean up unused/legacy files and props**
+- [x] **Clean up unused/legacy files and props**
   - Remove unused `selectedFandomCount` prop in `src/components/ArticleView.tsx`.
   - Archive or remove legacy `src/data/bigBrotherArticles.ts` and the old `atla_redactle.html` prototype.
 

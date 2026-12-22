@@ -21,7 +21,8 @@ function apiBase(domain: string, sourceType: WikiSourceType): string {
 export async function fetchWikiArticle(
   title?: string,
   domain = 'avatar.fandom.com',
-  sourceType: WikiSourceType = 'fandom'
+  sourceType: WikiSourceType = 'fandom',
+  signal?: AbortSignal
 ): Promise<Article> {
   let targetTitle = title;
   let pageId = 'LIVE';
@@ -30,7 +31,7 @@ export async function fetchWikiArticle(
   // Step 1: If no title is specified, query a random page from namespace 0
   if (!targetTitle) {
     const randUrl = `${base}?action=query&list=random&rnnamespace=0&rnlimit=1&format=json&origin=*`;
-    const randRes = await fetch(randUrl);
+    const randRes = await fetch(randUrl, { signal });
     if (!randRes.ok) throw new Error(`Failed to query ${domain}`);
     const randData = await randRes.json();
     const randomPage = randData.query?.random?.[0];
@@ -48,7 +49,7 @@ export async function fetchWikiArticle(
 
   // Step 2: Fetch parsed HTML for target article
   const parseUrl = `${base}?action=parse&page=${encodeURIComponent(targetTitle)}&prop=text&redirects=1&format=json&origin=*`;
-  const parseRes = await fetch(parseUrl);
+  const parseRes = await fetch(parseUrl, { signal });
   if (!parseRes.ok) throw new Error(`Failed to fetch article content for ${targetTitle}`);
   const parseData = await parseRes.json();
 
@@ -153,36 +154,51 @@ export async function fetchWikiArticle(
     return /^(references|see also|external links|site navigation|gallery|notes|contents)$/i.test(heading);
   };
 
+  let skippingSection = false;
   const childNodes = Array.from(root.childNodes);
 
   for (const node of childNodes) {
     if (isInlineNode(node)) {
-      inlineBuffer += (node.textContent || '') + ' ';
+      if (!skippingSection) {
+        inlineBuffer += (node.textContent || '') + ' ';
+      }
     } else if (node.nodeType === Node.ELEMENT_NODE) {
       const el = node as Element;
       const tag = el.tagName.toUpperCase();
 
       if (tag === 'H2' || tag === 'H3') {
-        flushInlineBuffer();
+        if (!skippingSection) {
+          flushInlineBuffer();
+        } else {
+          inlineBuffer = '';
+        }
         const headingText = el.textContent?.replace(/\[edit\]/gi, '').trim() || '';
 
         if (isDiscardHeading(headingText)) {
-          // Skip discardable footer sections
+          if (currentParas.length > 0) {
+            extractedSections.push({ heading: currentHeading, paragraphs: [...currentParas] });
+            currentParas = [];
+          }
+          currentHeading = null;
+          skippingSection = true;
           continue;
         }
 
+        skippingSection = false;
         if (currentParas.length > 0) {
           extractedSections.push({ heading: currentHeading, paragraphs: [...currentParas] });
           currentParas = [];
         }
         currentHeading = headingText;
       } else if (tag === 'P' || tag === 'BLOCKQUOTE') {
+        if (skippingSection) continue;
         flushInlineBuffer();
         const cleanP = el.textContent?.trim().replace(/\s+/g, ' ') || '';
         if (cleanP.length > 25) {
           currentParas.push(cleanP);
         }
       } else if (tag === 'UL' || tag === 'OL') {
+        if (skippingSection) continue;
         flushInlineBuffer();
         const lis = Array.from(el.children).filter(c => c.tagName.toUpperCase() === 'LI');
         lis.forEach(li => {
@@ -192,6 +208,7 @@ export async function fetchWikiArticle(
           }
         });
       } else if (tag === 'DL') {
+        if (skippingSection) continue;
         flushInlineBuffer();
         const dds = Array.from(el.children).filter(c => ['DD', 'DT'].includes(c.tagName.toUpperCase()));
         dds.forEach(dd => {
@@ -201,8 +218,12 @@ export async function fetchWikiArticle(
           }
         });
       } else if (tag === 'DIV' || tag === 'SECTION') {
-        // If there's an inline buffer before this container, flush it
-        flushInlineBuffer();
+        // If there's an inline buffer before this container, flush it when not skipping
+        if (!skippingSection) {
+          flushInlineBuffer();
+        } else {
+          inlineBuffer = '';
+        }
 
         // Check if container has internal paragraphs, headings, or lists
         const internalNodes = el.querySelectorAll('p, h2, h3, ul, ol, dl, blockquote');
@@ -211,13 +232,23 @@ export async function fetchWikiArticle(
             const inTag = inner.tagName.toUpperCase();
             if (inTag === 'H2' || inTag === 'H3') {
               const hText = inner.textContent?.replace(/\[edit\]/gi, '').trim() || '';
-              if (!isDiscardHeading(hText)) {
+              if (isDiscardHeading(hText)) {
+                if (currentParas.length > 0) {
+                  extractedSections.push({ heading: currentHeading, paragraphs: [...currentParas] });
+                  currentParas = [];
+                }
+                currentHeading = null;
+                skippingSection = true;
+              } else {
+                skippingSection = false;
                 if (currentParas.length > 0) {
                   extractedSections.push({ heading: currentHeading, paragraphs: [...currentParas] });
                   currentParas = [];
                 }
                 currentHeading = hText;
               }
+            } else if (skippingSection) {
+              return;
             } else if (inTag === 'P' || inTag === 'BLOCKQUOTE') {
               const cleanP = inner.textContent?.trim().replace(/\s+/g, ' ') || '';
               if (cleanP.length > 20) {
@@ -243,7 +274,7 @@ export async function fetchWikiArticle(
               });
             }
           });
-        } else {
+        } else if (!skippingSection) {
           const cleanDiv = el.textContent?.trim().replace(/\s+/g, ' ') || '';
           if (cleanDiv.length > 35) {
             currentParas.push(cleanDiv);
@@ -254,7 +285,9 @@ export async function fetchWikiArticle(
   }
 
   // Flush any remaining inline text
-  flushInlineBuffer();
+  if (!skippingSection) {
+    flushInlineBuffer();
+  }
 
   if (currentParas.length > 0) {
     extractedSections.push({ heading: currentHeading, paragraphs: [...currentParas] });
@@ -264,8 +297,8 @@ export async function fetchWikiArticle(
     throw new Error("Article too short or contains no readable text");
   }
 
-  // Clean title: remove parenthetical disambiguations like "(character)" or "(location)"
-  const finalTitle = parseData.parse?.title?.replace(/\s*\(.*?\)\s*/g, '').trim() || targetTitle;
+  // Clean title: remove only trailing parenthetical disambiguations like "(character)" or "(location)"
+  const finalTitle = parseData.parse?.title?.replace(/\s*\([^)]*\)\s*$/, '').trim() || targetTitle;
   const uniquePageId = String(parseData.parse?.pageid || finalTitle.toLowerCase().replace(/[^a-z0-9]/g, '_'));
 
   return {
@@ -277,5 +310,5 @@ export async function fetchWikiArticle(
 }
 
 /** Backward-compatible alias: fetch a random article from a Fandom or Wikipedia domain. */
-export const fetchRandomWikiArticle = (domain?: string, sourceType?: WikiSourceType) =>
-  fetchWikiArticle(undefined, domain, sourceType);
+export const fetchRandomWikiArticle = (domain?: string, sourceType?: WikiSourceType, signal?: AbortSignal) =>
+  fetchWikiArticle(undefined, domain, sourceType, signal);

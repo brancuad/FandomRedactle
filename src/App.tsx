@@ -13,7 +13,7 @@ import { fastScrollToElement } from './utils/scroll';
 
 const PLACEHOLDER_ARTICLE: Article = {
   id: 'INITIAL',
-  title: 'Avatar Redactle',
+  title: 'Fandom Redactle',
   sections: [
     {
       heading: null,
@@ -73,6 +73,17 @@ export const App: React.FC = () => {
   // Timer State
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const timerRef = useRef<number | null>(null);
+
+  // Fetch cancellation / race-condition guard
+  const activeFetchControllerRef = useRef<AbortController | null>(null);
+  const fetchRequestIdRef = useRef(0);
+
+  // Cancel any in-flight article fetch on unmount
+  useEffect(() => {
+    return () => {
+      activeFetchControllerRef.current?.abort();
+    };
+  }, []);
 
   // Start / Reset Timer
   useEffect(() => {
@@ -212,7 +223,14 @@ export const App: React.FC = () => {
     }
 
     if (guessedWords.has(normalized)) {
-      setFeedback({ message: `"${normalized}" was already guessed!`, type: 'warn' });
+      const wasExplicitlyGuessed = guessHistory.some(g => g.word === normalized);
+      if (wasExplicitlyGuessed) {
+        setFeedback({ message: `"${normalized}" was already guessed!`, type: 'warn' });
+      } else {
+        const sourceEntry = guessHistory.find(g => g.conjugations?.includes(normalized));
+        const viaNote = sourceEntry ? ` via "${sourceEntry.word}"` : '';
+        setFeedback({ message: `"${normalized}" was already revealed${viaNote}!`, type: 'info' });
+      }
       cycleWordMatches(normalized);
       return;
     }
@@ -264,10 +282,10 @@ export const App: React.FC = () => {
       });
     }
 
-    // Check Win Condition: Are all non-stop title words revealed?
-    const titleWords = titleTokens.filter(t => t.type === 'word' && !t.isStopWord);
-    const allTitleSolved = titleWords.length > 0 && titleWords.every(t =>
-      t.normalized && (nextGuessed.has(t.normalized) || formsSet.has(t.normalized))
+    // Check Win Condition: Are all title words revealed? (Handles titles composed solely of stop words)
+    const allTitleWords = titleTokens.filter(t => t.type === 'word');
+    const allTitleSolved = allTitleWords.length > 0 && allTitleWords.every(t =>
+      Boolean(t.isStopWord || (t.normalized && (nextGuessed.has(t.normalized) || formsSet.has(t.normalized))))
     );
 
     if (allTitleSolved) {
@@ -287,7 +305,7 @@ export const App: React.FC = () => {
         });
       } catch (e) {}
       setFeedback({
-        message: `Honor Restored! You solved "${currentArticle.title}" from ${currentFandom.name}! Full article unmasked below!`,
+        message: `Puzzle Solved! You solved "${currentArticle.title}" from ${currentFandom.name}! Full article unmasked below!`,
         type: 'success'
       });
     }
@@ -310,6 +328,11 @@ export const App: React.FC = () => {
 
   // Fetch New Random Article (from target fandom or randomly from selected fandoms)
   const handleFetchRandom = async (targetFandom?: FandomConfig) => {
+    activeFetchControllerRef.current?.abort();
+    const controller = new AbortController();
+    activeFetchControllerRef.current = controller;
+    const requestId = ++fetchRequestIdRef.current;
+
     setIsLoading(true);
     try {
       localStorage.removeItem('fandom_active_puzzle');
@@ -335,10 +358,12 @@ export const App: React.FC = () => {
       const curatedList = CURATED_ARTICLES_BY_FANDOM[chosenFandom.id];
       if (curatedList && curatedList.length > 0) {
         const randTitle = curatedList[Math.floor(Math.random() * curatedList.length)];
-        article = await fetchWikiArticle(randTitle, chosenFandom.apiDomain, chosenFandom.sourceType);
+        article = await fetchWikiArticle(randTitle, chosenFandom.apiDomain, chosenFandom.sourceType, controller.signal);
       } else {
-        article = await fetchRandomWikiArticle(chosenFandom.apiDomain, chosenFandom.sourceType);
+        article = await fetchRandomWikiArticle(chosenFandom.apiDomain, chosenFandom.sourceType, controller.signal);
       }
+      if (requestId !== fetchRequestIdRef.current) return;
+
       article.fandomId = chosenFandom.id;
 
       loadArticle(article, chosenFandom);
@@ -347,17 +372,25 @@ export const App: React.FC = () => {
         type: 'success'
       });
     } catch (err: any) {
+      if (err?.name === 'AbortError' || requestId !== fetchRequestIdRef.current) return;
       setFeedback({
         message: `Wiki Notice: ${err.message || 'API request failed'}. Please try again.`,
         type: 'warn'
       });
     } finally {
-      setIsLoading(false);
+      if (requestId === fetchRequestIdRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 
   // Fetch Custom Article or URL
   const handleFetchCustom = async (input: string) => {
+    activeFetchControllerRef.current?.abort();
+    const controller = new AbortController();
+    activeFetchControllerRef.current = controller;
+    const requestId = ++fetchRequestIdRef.current;
+
     setIsLoading(true);
     try {
       localStorage.removeItem('fandom_active_puzzle');
@@ -394,7 +427,9 @@ export const App: React.FC = () => {
     });
 
     try {
-      const article = await fetchWikiArticle(title, domain, sourceType);
+      const article = await fetchWikiArticle(title, domain, sourceType, controller.signal);
+      if (requestId !== fetchRequestIdRef.current) return;
+
       article.fandomId = matchedFandom.id;
       loadArticle(article, matchedFandom);
       setFeedback({
@@ -402,12 +437,15 @@ export const App: React.FC = () => {
         type: 'success'
       });
     } catch (err: any) {
+      if (err?.name === 'AbortError' || requestId !== fetchRequestIdRef.current) return;
       setFeedback({
         message: `Error loading article: ${err.message || 'Page not found'}`,
         type: 'error'
       });
     } finally {
-      setIsLoading(false);
+      if (requestId === fetchRequestIdRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -428,15 +466,23 @@ export const App: React.FC = () => {
             if (foundFandom.id !== currentFandom.id) {
               setCurrentFandom(foundFandom);
             }
+            activeFetchControllerRef.current?.abort();
+            const controller = new AbortController();
+            activeFetchControllerRef.current = controller;
+            const requestId = ++fetchRequestIdRef.current;
+
             setIsLoading(true);
-            const article = await fetchWikiArticle(active.title, active.domain || foundFandom.apiDomain, foundFandom.sourceType);
+            const article = await fetchWikiArticle(active.title, active.domain || foundFandom.apiDomain, foundFandom.sourceType, controller.signal);
+            if (requestId !== fetchRequestIdRef.current) return;
+
             article.fandomId = foundFandom.id;
             loadArticle(article, foundFandom);
             setIsLoading(false);
             return;
           }
         }
-      } catch (e) {
+      } catch (e: any) {
+        if (e?.name === 'AbortError') return;
         setIsLoading(false);
       }
       handleFetchRandom();
@@ -513,7 +559,6 @@ export const App: React.FC = () => {
           onNextArticle={() => handleFetchRandom()}
           cycleInfo={cycleInfo}
           currentFandom={currentFandom}
-          selectedFandomCount={selectedFandomIds.length}
           isLoading={isLoading}
         />
 

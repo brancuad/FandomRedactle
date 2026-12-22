@@ -11,7 +11,6 @@ const FILE_MAP = {
   atla: 'src/data/atla500Articles.ts',
   bbus: 'src/data/bigBrotherUsArticles.ts',
   bbcan: 'src/data/bigBrotherCanArticles.ts',
-  bigbrother: 'src/data/bigBrotherArticles.ts',
   pokemon: 'src/data/pokemonArticles.ts',
   kingdomhearts: 'src/data/kingdomHeartsArticles.ts',
   finalfantasy: 'src/data/finalFantasyArticles.ts',

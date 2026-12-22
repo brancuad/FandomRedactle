@@ -22,7 +22,6 @@ interface ArticleViewProps {
   onNextArticle?: () => void;
   cycleInfo?: { current: number; total: number } | null;
   currentFandom?: FandomConfig;
-  selectedFandomCount?: number;
   isLoading?: boolean;
 }
 
@@ -43,7 +42,6 @@ export const ArticleView: React.FC<ArticleViewProps> = ({
   onNextArticle,
   cycleInfo,
   currentFandom,
-  selectedFandomCount = 1,
   isLoading = false
 }) => {
   const [copied, setCopied] = useState(false);
@@ -151,7 +149,7 @@ export const ArticleView: React.FC<ArticleViewProps> = ({
             </div>
             <div>
               <div className="text-xs uppercase font-mono tracking-wider text-amber-400 font-semibold">
-                {isWon ? 'Honor Restored!' : 'Article Revealed'}
+                {isWon ? 'Puzzle Solved!' : 'Article Revealed'}
               </div>
               <h3 className="text-lg font-cinzel font-bold text-amber-100 flex items-center gap-2 flex-wrap">
                 <span>{article.title}</span>
